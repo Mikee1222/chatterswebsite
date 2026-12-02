@@ -225,6 +225,8 @@ export const ROUTES = {
   winners: "/winners",
   /** Researcher: submit recreate finds into open bunches (reviewed in Research Manage). */
   winnerRecreates: "/winner-recreates",
+  /** Per-creator lookalike (reference) account lists — researcher archive (permission-gated). */
+  lookalikeLists: "/lookalike-lists",
   /** Creative script queue — write scripts for approved winner videos (History tab for past work). */
   creativeScripts: "/creative-scripts",
   /** @deprecated Redirects to creativeScripts. Resubmit lives in Scripts to Write. */
