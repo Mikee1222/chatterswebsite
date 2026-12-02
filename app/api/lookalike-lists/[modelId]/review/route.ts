@@ -1,5 +1,5 @@
 import { getSessionFromCookies } from "@/lib/auth";
-import { resolveLookalikeAccess } from "@/lib/lookalike-access";
+import { canAccessLookalikeModel, resolveLookalikeAccess } from "@/lib/lookalike-access";
 import { confirmLookalikeListReviewed, isLookalikeModel } from "@/services/lookalike-lists";
 
 type Ctx = { params: Promise<{ modelId: string }> };
@@ -12,6 +12,9 @@ export async function POST(_req: Request, ctx: Ctx) {
   if (!access.canEdit) return Response.json({ error: "Forbidden" }, { status: 403 });
   const { modelId: raw } = await ctx.params;
   const modelId = decodeURIComponent(raw ?? "").trim();
+  if (!canAccessLookalikeModel(access, modelId)) {
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
   try {
     if (!(await isLookalikeModel(modelId))) {
       return Response.json({ error: "Creator not found" }, { status: 404 });

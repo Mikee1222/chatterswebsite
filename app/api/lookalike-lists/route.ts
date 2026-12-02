@@ -9,7 +9,7 @@ export async function GET() {
   const access = await resolveLookalikeAccess(session);
   if (!access.canView) return Response.json({ error: "Forbidden" }, { status: 403 });
   try {
-    const lists = await listLookalikeSummaries();
+    const lists = await listLookalikeSummaries(access.modelIds);
     return Response.json({ lists, canEdit: access.canEdit });
   } catch (err) {
     console.error("[lookalike-lists] summaries failed", err);

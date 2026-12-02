@@ -1,5 +1,5 @@
 import { getSessionFromCookies } from "@/lib/auth";
-import { resolveLookalikeAccess } from "@/lib/lookalike-access";
+import { canAccessLookalikeModel, resolveLookalikeAccess } from "@/lib/lookalike-access";
 import {
   LOOKALIKE_PLATFORMS,
   LOOKALIKE_STATUSES,
@@ -19,6 +19,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (!access.canEdit) return Response.json({ error: "Forbidden" }, { status: 403 });
   const { modelId: rawModel, accountId: rawAccount } = await ctx.params;
   const modelId = decodeURIComponent(rawModel ?? "").trim();
+  if (!canAccessLookalikeModel(access, modelId)) {
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  }
   const accountId = decodeURIComponent(rawAccount ?? "").trim();
   if (!/^[0-9a-f-]{36}$/i.test(accountId)) {
     return Response.json({ error: "Account not found in this list." }, { status: 404 });

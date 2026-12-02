@@ -380,7 +380,7 @@ export function LookalikeListsClient({ initialLists, canEdit }: Props) {
         <PsEmptyState
           icon={Users}
           title="No creators yet"
-          description="Lists appear here for every active Gunzo Team creator."
+          description="You see the lists of the creators whose bunches are assigned to you. Ask the Head of Marketing to assign you a bunch."
         />
       ) : (
         <>

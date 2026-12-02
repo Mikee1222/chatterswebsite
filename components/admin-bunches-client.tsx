@@ -148,6 +148,8 @@ export function AdminBunchesClient({
   creatives,
   filmers = [],
   editors = [],
+  researchers = [],
+  canAssignResearcher = false,
   canManageFilming = false,
   canManageEditing = false,
   initialFilmingProgress = {},
@@ -161,6 +163,9 @@ export function AdminBunchesClient({
   creatives: BunchStaffOption[];
   filmers?: BunchStaffOption[];
   editors?: BunchStaffOption[];
+  /** Users with winner_sourcing:submit — can be assigned to fill a bunch. */
+  researchers?: BunchStaffOption[];
+  canAssignResearcher?: boolean;
   canManageFilming?: boolean;
   canManageEditing?: boolean;
   initialFilmingProgress?: Record<string, { filmed_count: number; filmable_count: number }>;
@@ -513,6 +518,47 @@ export function AdminBunchesClient({
       }
       if (selectedBunchId === bunchId) await loadBunchSlots(bunchId);
       else await refreshAll();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /** Empty researcherId clears the assignment (bunch becomes visible to every researcher). */
+  async function assignResearcherToBunch(bunchId: string, researcherId: string) {
+    setBusyId(`researcher-${bunchId}`);
+    try {
+      const res = await fetch(`/api/winner-sourcing/bunches/${encodeURIComponent(bunchId)}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "assign_researcher", assigned_researcher_id: researcherId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        addToast(
+          winnerVideoLocalToast(
+            `ws-res-err-${Date.now()}`,
+            "Researcher assign failed",
+            data.error || "Error",
+            "high",
+          ),
+        );
+        return;
+      }
+      const name = researchers.find((r) => r.id === researcherId)?.name ?? "";
+      addToast(
+        winnerVideoLocalToast(
+          `ws-res-ok-${Date.now()}`,
+          researcherId ? "Bunch assigned to researcher" : "Researcher removed",
+          researcherId
+            ? `${name} — only they see it in Fill Bunches`
+            : "Every researcher sees this bunch again",
+          "normal",
+        ),
+      );
+      if (data.bunch) {
+        setBunches((prev) => prev.map((b) => (b.id === bunchId ? { ...b, ...data.bunch } : b)));
+      }
     } finally {
       setBusyId(null);
     }
@@ -1542,6 +1588,11 @@ export function AdminBunchesClient({
                           {creativeLabel || "No creative"}
                         </span>
                         <span className={cn(VA_STATUS_BADGE, filmSt.className)}>{filmSt.label}</span>
+                        {b.assigned_researcher_name?.trim() ? (
+                          <span className="text-[#B8B4B8]/55">
+                            Researcher: {b.assigned_researcher_name.trim()}
+                          </span>
+                        ) : null}
                         {filmerLabel ? (
                           <span className="text-[#B8B4B8]/55">Filmer: {filmerLabel}</span>
                         ) : null}
@@ -1853,6 +1904,35 @@ export function AdminBunchesClient({
                       {formatBunchDateTime(selectedBunch.created_at)}
                       {selectedBunch.created_by_name ? ` · ${selectedBunch.created_by_name}` : ""}
                     </span>
+                  </li>
+                  <li className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.04] py-1.5">
+                    <span>Researcher</span>
+                    {canAssignResearcher ? (
+                      <select
+                        aria-label="Researcher assigned to this bunch"
+                        value={selectedBunch.assigned_researcher_id || ""}
+                        disabled={busyId === `researcher-${selectedBunch.id}`}
+                        onChange={(e) => void assignResearcherToBunch(selectedBunch.id, e.target.value)}
+                        className="max-w-[14rem] rounded-md border border-white/10 bg-[#0D0B0D] px-2 py-1 text-xs text-[#D4AF8C] outline-none focus:border-[#FF1493]/50 disabled:opacity-50"
+                      >
+                        <option value="">Everyone (unassigned)</option>
+                        {selectedBunch.assigned_researcher_id &&
+                        !researchers.some((r) => r.id === selectedBunch.assigned_researcher_id) ? (
+                          <option value={selectedBunch.assigned_researcher_id}>
+                            {selectedBunch.assigned_researcher_name || "Former researcher"}
+                          </option>
+                        ) : null}
+                        {researchers.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="text-[#D4AF8C]/80">
+                        {selectedBunch.assigned_researcher_name?.trim() || "Everyone (unassigned)"}
+                      </span>
+                    )}
                   </li>
                   <li className="flex flex-wrap justify-between gap-2 border-b border-white/[0.04] py-1.5">
                     <span>Creative</span>

@@ -91,10 +91,16 @@ export async function isLookalikeModel(modelId: string): Promise<boolean> {
   return models.some((m) => m.model_id === modelId);
 }
 
-/** Per-creator counts + last confirmation, for the creator picker. */
-export async function listLookalikeSummaries(): Promise<LookalikeListSummary[]> {
+/**
+ * Per-creator counts + last confirmation, for the creator picker.
+ * `allowedModelIds` scopes the result for researchers; null = every creator.
+ */
+export async function listLookalikeSummaries(
+  allowedModelIds: readonly string[] | null = null,
+): Promise<LookalikeListSummary[]> {
   const sb = getSupabaseServiceClient();
-  const models = await listLookalikeModels();
+  const all = await listLookalikeModels();
+  const models = allowedModelIds === null ? all : all.filter((m) => allowedModelIds.includes(m.model_id));
   if (models.length === 0) return [];
   const ids = models.map((m) => m.model_id);
 
