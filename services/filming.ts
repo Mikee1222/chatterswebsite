@@ -261,7 +261,10 @@ export async function assignFilmerToBunch(input: {
     event_type: NOTIFICATION_EVENT.BUNCH_ASSIGNED_TO_FILMER,
     priority: NOTIFICATION_PRIORITY.HIGH,
     title: "🎬 Bunch assigned for filming",
-    body: `“${bunch.name}” (${bunch.model_name || "model"}) was assigned to you — ${approvedCount} script${approvedCount === 1 ? "" : "s"} ready to shoot.`,
+    body:
+      approvedCount > 0
+        ? `“${bunch.name}” (${bunch.model_name || "model"}) was assigned to you — ${approvedCount} script${approvedCount === 1 ? "" : "s"} ready to shoot.`
+        : `“${bunch.name}” (${bunch.model_name || "model"}) was assigned to you — no scripts are approved yet, they will appear in Shoot Assignments as they get approved.`,
     entity_type: NOTIFICATION_ENTITY.FILMING_ASSIGNMENT,
     entity_id: bunch.id,
     actor_user_id: input.actor_user_id,
