@@ -257,20 +257,13 @@ export async function assignEditorToBunch(input: {
 
   const bunch = await getVideoBunch(input.bunch_id);
   if (!bunch) throw new Error("Bunch not found");
-  if (!bunchReadyForEditing(bunch)) {
-    throw new Error("Filming must be uploaded before assigning an editor");
-  }
+  // The editor can be assigned as soon as the bunch is opened — the whole team is set up
+  // front. Editing itself stays gated on uploaded footage (setSlotEdited / submitBunchEditedUpload).
+  const footageReady = bunchReadyForEditing(bunch);
 
   const slots = await listSlotsForBunch(bunch.id);
   const slot_counts = countSlotStatuses(slots);
   const approved = slots.filter((s) => s.status === "Approved");
-  // Visibility: allow assignment even with 0 approved slots. Editing checklist actions
-  // remain gated on Approved status. Surface a clear count message instead of hard-failing.
-  if (slots.length === 0) {
-    throw new Error(
-      "Bunch has no slots yet — wait for research to fill finds before assigning an editor",
-    );
-  }
 
   const sb = getSupabaseServiceClient();
   const { data, error } = await sb
@@ -296,8 +289,9 @@ export async function assignEditorToBunch(input: {
     .update({ edited: false, edited_at: null, updated_at: new Date().toISOString() })
     .eq("bunch_id", bunch.id);
 
-  const countSummary =
-    approved.length > 0
+  const countSummary = !footageReady
+    ? "nothing to edit yet, you will be notified when the raw footage is ready"
+    : approved.length > 0
       ? `${approved.length} approved slot${approved.length === 1 ? "" : "s"} ready to edit`
       : emptyEditReason(slot_counts) || "0 approved slots yet";
 
@@ -345,6 +339,9 @@ export async function setSlotEdited(input: {
   }
   if (String(slotRow.status) !== "Approved") {
     throw new Error("Only approved script slots can be marked edited");
+  }
+  if (input.edited && !bunchReadyForEditing(bunch)) {
+    throw new Error("The footage of this bunch is not uploaded yet");
   }
   if (bunch.editing_status === "uploaded") {
     throw new Error("Bunch already edited & uploaded — checklist is locked");
@@ -429,6 +426,10 @@ export async function submitBunchEditedUpload(input: {
     if (!assignmentIdMatches(bunch.assigned_editor_id, ids)) {
       throw new Error("Forbidden");
     }
+  }
+
+  if (!bunchReadyForEditing(bunch)) {
+    throw new Error("The footage of this bunch is not uploaded yet");
   }
 
   const slots = await listSlotsForBunch(bunch.id);

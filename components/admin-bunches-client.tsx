@@ -44,7 +44,7 @@ import {
 } from "@/lib/va-tasks-tokens";
 import { SCRIPT_STATUS_STYLES } from "@/lib/creative-scripts-helpers";
 import { FILMING_STATUS_STYLES } from "@/lib/filming-helpers";
-import { bunchReadyForEditing, EDITING_STATUS_STYLES } from "@/lib/editing-helpers";
+import { EDITING_STATUS_STYLES } from "@/lib/editing-helpers";
 import {
   BUNCH_PIPELINE_STAGES,
   ICLOUD_STATUS_STYLES,
@@ -142,12 +142,139 @@ function icloudStageLabel(
   return { label: st.label, className: st.className, pendingNoFolders: false };
 }
 
+export type BunchTeamDraft = { researcher: string; creative: string; filmer: string; editor: string };
+
+const TEAM_SELECT =
+  "h-10 w-full rounded-lg border border-white/10 bg-[#0D0B0D] px-2.5 text-sm text-[#D4AF8C] outline-none focus:border-[#FF1493]/50 disabled:opacity-50";
+
+/**
+ * One place to set the whole team of a bunch (researcher, creative, filmer, editor) —
+ * available from the moment the bunch is opened, no stage has to finish first.
+ */
+function BunchTeamPanel({
+  bunch,
+  researchers,
+  creatives,
+  filmers,
+  editors,
+  canAssignResearcher,
+  canAssignCreative,
+  canManageFilming,
+  canManageEditing,
+  busy,
+  onAssign,
+}: {
+  bunch: VideoBunch;
+  researchers: BunchStaffOption[];
+  creatives: BunchStaffOption[];
+  filmers: BunchStaffOption[];
+  editors: BunchStaffOption[];
+  canAssignResearcher: boolean;
+  canAssignCreative: boolean;
+  canManageFilming: boolean;
+  canManageEditing: boolean;
+  busy: boolean;
+  onAssign: (draft: BunchTeamDraft) => void;
+}) {
+  const saved: BunchTeamDraft = {
+    researcher: bunch.assigned_researcher_id || "",
+    creative: bunch.assigned_creative_id || "",
+    filmer: bunch.assigned_filmer_id || "",
+    editor: bunch.assigned_editor_id || "",
+  };
+  const savedKey = `${saved.researcher}|${saved.creative}|${saved.filmer}|${saved.editor}`;
+  const [draft, setDraft] = React.useState<BunchTeamDraft>(saved);
+  // Follow the bunch when an assignment lands (from here or from the single-role buttons).
+  React.useEffect(() => {
+    setDraft(saved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- savedKey covers every field of `saved`
+  }, [savedKey]);
+
+  if (!canAssignResearcher && !canAssignCreative && !canManageFilming && !canManageEditing) return null;
+
+  const dirty =
+    (canAssignResearcher && draft.researcher !== saved.researcher) ||
+    (canAssignCreative && draft.creative !== saved.creative) ||
+    (canManageFilming && draft.filmer !== saved.filmer) ||
+    (canManageEditing && draft.editor !== saved.editor);
+
+  function field(
+    key: keyof BunchTeamDraft,
+    label: string,
+    options: BunchStaffOption[],
+    savedName: string,
+    emptyLabel: string,
+    /** Researcher can be cleared; the other roles can only be changed once set. */
+    clearable: boolean,
+  ) {
+    const current = saved[key];
+    const missing = Boolean(current) && !options.some((o) => o.id === current);
+    return (
+      <label className="min-w-0 space-y-1.5">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#D4AF8C]/65">{label}</span>
+        <select
+          className={TEAM_SELECT}
+          value={draft[key]}
+          disabled={busy}
+          onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+        >
+          {clearable || !current ? <option value="">{emptyLabel}</option> : null}
+          {missing ? <option value={current}>{savedName || "Former user"}</option> : null}
+          {options.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+
+  return (
+    <div className="rounded-xl border border-white/[0.08] bg-[#0A0A0A]/70 p-3">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-[#B8B4B8]/60">
+          Team — set every role now. Each person is notified and starts when their stage is ready.
+        </p>
+        <button
+          type="button"
+          disabled={!dirty || busy}
+          onClick={() => onAssign(draft)}
+          className={cn(
+            VA_BTN_PRIMARY,
+            "inline-flex min-h-[40px] items-center gap-1.5 px-4 py-2 text-xs disabled:opacity-40",
+          )}
+        >
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+          Assign team
+        </button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {canAssignResearcher
+          ? field("researcher", "Researcher", researchers, bunch.assigned_researcher_name, "Everyone (unassigned)", true)
+          : null}
+        {canAssignCreative
+          ? field("creative", "Creative", creatives, bunch.assigned_creative_name, "Not assigned", false)
+          : null}
+        {canManageFilming
+          ? field("filmer", "Filmer", filmers, bunch.assigned_filmer_name, "Not assigned", false)
+          : null}
+        {canManageEditing
+          ? field("editor", "Editor", editors, bunch.assigned_editor_name, "Not assigned", false)
+          : null}
+      </div>
+    </div>
+  );
+}
+
 export function AdminBunchesClient({
   initialBunches,
   models,
   creatives,
   filmers = [],
   editors = [],
+  researchers = [],
+  canAssignResearcher = false,
   canManageFilming = false,
   canManageEditing = false,
   initialFilmingProgress = {},
@@ -161,6 +288,9 @@ export function AdminBunchesClient({
   creatives: BunchStaffOption[];
   filmers?: BunchStaffOption[];
   editors?: BunchStaffOption[];
+  /** Users with winner_sourcing:submit — can be assigned to fill a bunch. */
+  researchers?: BunchStaffOption[];
+  canAssignResearcher?: boolean;
   canManageFilming?: boolean;
   canManageEditing?: boolean;
   initialFilmingProgress?: Record<string, { filmed_count: number; filmable_count: number }>;
@@ -513,6 +643,83 @@ export function AdminBunchesClient({
       }
       if (selectedBunchId === bunchId) await loadBunchSlots(bunchId);
       else await refreshAll();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /**
+   * Assign the whole team in one go, at any point after the bunch is opened.
+   * Only the roles that changed are sent; each one goes through its own PATCH action.
+   */
+  async function assignTeamToBunch(bunch: VideoBunch, draft: BunchTeamDraft) {
+    const url = `/api/winner-sourcing/bunches/${encodeURIComponent(bunch.id)}`;
+    const steps: Array<{ label: string; body: Record<string, unknown> }> = [];
+    if (canAssignResearcher && draft.researcher !== (bunch.assigned_researcher_id || "")) {
+      steps.push({
+        label: "Researcher",
+        body: { action: "assign_researcher", assigned_researcher_id: draft.researcher },
+      });
+    }
+    const creative = creatives.find((c) => c.id === draft.creative);
+    if (canAssignResearcher && creative && creative.id !== bunch.assigned_creative_id) {
+      steps.push({
+        label: "Creative",
+        body: {
+          action: "assign_creative",
+          assigned_creative_id: creative.id,
+          assigned_creative_name: creative.name,
+        },
+      });
+    }
+    const filmer = filmers.find((f) => f.id === draft.filmer);
+    if (canManageFilming && filmer && filmer.id !== bunch.assigned_filmer_id) {
+      steps.push({
+        label: "Filmer",
+        body: { action: "assign_filmer", assigned_filmer_id: filmer.id, assigned_filmer_name: filmer.name },
+      });
+    }
+    const editor = editors.find((e) => e.id === draft.editor);
+    if (canManageEditing && editor && editor.id !== bunch.assigned_editor_id) {
+      steps.push({
+        label: "Editor",
+        body: { action: "assign_editor", assigned_editor_id: editor.id, assigned_editor_name: editor.name },
+      });
+    }
+    if (steps.length === 0) return;
+
+    setBusyId(`team-${bunch.id}`);
+    const done: string[] = [];
+    const failed: string[] = [];
+    try {
+      for (const step of steps) {
+        try {
+          const res = await fetch(url, {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(step.body),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok) done.push(step.label);
+          else failed.push(`${step.label}: ${data.error || "Error"}`);
+        } catch {
+          failed.push(`${step.label}: network error`);
+        }
+      }
+      if (done.length > 0) {
+        addToast(
+          winnerVideoLocalToast(`ws-team-ok-${Date.now()}`, "Team assigned", done.join(", "), "normal"),
+        );
+      }
+      if (failed.length > 0) {
+        addToast(
+          winnerVideoLocalToast(`ws-team-err-${Date.now()}`, "Some roles were not assigned", failed.join(" · "), "high"),
+        );
+      }
+      await refreshAll();
+      void refreshFilmingProgress([bunch.id]);
+      if (selectedBunchIdRef.current === bunch.id) await loadBunchSlots(bunch.id);
     } finally {
       setBusyId(null);
     }
@@ -1012,17 +1219,6 @@ export function AdminBunchesClient({
           `ws-edit-${Date.now()}`,
           "No editors available",
           "Grant editing:view_assignments to a user in Roles first.",
-          "high",
-        ),
-      );
-      return;
-    }
-    if (!bunchReadyForEditing(selectedBunch) && !selectedBunch.assigned_editor_id) {
-      addToast(
-        winnerVideoLocalToast(
-          `ws-edit-${Date.now()}`,
-          "Filming not uploaded",
-          "Filming must be uploaded before assigning an editor.",
           "high",
         ),
       );
@@ -1542,6 +1738,11 @@ export function AdminBunchesClient({
                           {creativeLabel || "No creative"}
                         </span>
                         <span className={cn(VA_STATUS_BADGE, filmSt.className)}>{filmSt.label}</span>
+                        {b.assigned_researcher_name?.trim() ? (
+                          <span className="text-[#B8B4B8]/55">
+                            Researcher: {b.assigned_researcher_name.trim()}
+                          </span>
+                        ) : null}
                         {filmerLabel ? (
                           <span className="text-[#B8B4B8]/55">Filmer: {filmerLabel}</span>
                         ) : null}
@@ -1720,20 +1921,12 @@ export function AdminBunchesClient({
                       className={cn(
                         VA_BTN_SECONDARY,
                         "inline-flex min-h-[44px] items-center gap-1.5 px-3 py-2 text-xs touch-manipulation",
-                        (busyId === `editor-${selectedBunch.id}` ||
-                          (!bunchReadyForEditing(selectedBunch) && !selectedBunch.assigned_editor_id) ||
-                          editors.length === 0) &&
+                        (busyId === `editor-${selectedBunch.id}` || editors.length === 0) &&
                           "opacity-50",
                       )}
                       onClick={handleAssignEditorClick}
                       disabled={busyId === `editor-${selectedBunch.id}`}
-                      title={
-                        !bunchReadyForEditing(selectedBunch) && !selectedBunch.assigned_editor_id
-                          ? "Filming must be uploaded first"
-                          : editors.length === 0
-                            ? "No editors with editing:view_assignments"
-                            : undefined
-                      }
+                      title={editors.length === 0 ? "No editors with editing:view_assignments" : undefined}
                     >
                       {busyId === `editor-${selectedBunch.id}` ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1852,6 +2045,12 @@ export function AdminBunchesClient({
                     <span className="tabular-nums text-[#D4AF8C]/80">
                       {formatBunchDateTime(selectedBunch.created_at)}
                       {selectedBunch.created_by_name ? ` · ${selectedBunch.created_by_name}` : ""}
+                    </span>
+                  </li>
+                  <li className="flex flex-wrap justify-between gap-2 border-b border-white/[0.04] py-1.5">
+                    <span>Researcher</span>
+                    <span className="text-[#D4AF8C]/80">
+                      {selectedBunch.assigned_researcher_name?.trim() || "Everyone (unassigned)"}
                     </span>
                   </li>
                   <li className="flex flex-wrap justify-between gap-2 border-b border-white/[0.04] py-1.5">
@@ -1989,13 +2188,21 @@ export function AdminBunchesClient({
                 </p>
               ) : null}
 
-              {canManageEditing &&
-              !bunchReadyForEditing(selectedBunch) &&
-              !selectedBunch.assigned_editor_id ? (
-                <p className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-[#B8B4B8]/65">
-                  Assign editor unlocks after filming status is Uploaded.
-                </p>
-              ) : null}
+              <BunchTeamPanel
+                key={selectedBunch.id}
+                bunch={selectedBunch}
+                researchers={researchers}
+                creatives={creatives}
+                filmers={filmers}
+                editors={editors}
+                canAssignResearcher={canAssignResearcher}
+                canAssignCreative={canAssignResearcher}
+                canManageFilming={canManageFilming}
+                canManageEditing={canManageEditing}
+                busy={busyId === `team-${selectedBunch.id}`}
+                onAssign={(draft) => void assignTeamToBunch(selectedBunch, draft)}
+              />
+
 
               {showAssignPicker && creatives.length > 0 ? (
                 <div className="rounded-xl border border-white/[0.08] bg-[#0A0A0A]/70 p-3">

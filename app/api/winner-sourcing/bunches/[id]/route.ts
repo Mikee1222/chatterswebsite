@@ -4,9 +4,12 @@ import { hasPermission } from "@/lib/rbac";
 import { PERMISSIONS } from "@/lib/permissions";
 import {
   assignCreativeToBunch,
+  assignResearcherToBunch,
   deleteVideoBunch,
+  getResearcherIdentityIds,
   getVideoBunch,
   getVideoBunchDeleteImpact,
+  isBunchVisibleToResearcher,
   listSlotsForBunch,
   renameVideoBunch,
   submitResearcherBunchFind,
@@ -46,6 +49,15 @@ export async function GET(
     canManage ? listFoldersForBunch(id).catch(() => []) : Promise.resolve([]),
   ]);
   if (!bunch) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // Researchers (submit only) cannot open a bunch assigned to someone else.
+  const researcherOnly =
+    !canManage && !(await hasPermission(session, PERMISSIONS.EXPERIMENTAL_BUNCH_MANAGE));
+  if (researcherOnly) {
+    const identityIds = await getResearcherIdentityIds(session.airtableUserId ?? session.id);
+    if (!isBunchVisibleToResearcher(bunch, identityIds)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+  }
   return NextResponse.json({ bunch, slots, folders });
 }
 
@@ -128,6 +140,28 @@ export async function PATCH(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    if (body.assigned_researcher_id !== undefined || body.action === "assign_researcher") {
+      const researcherId = String(body.assigned_researcher_id ?? "").trim();
+      let researcherName = "";
+      if (researcherId) {
+        const researchers = await listUsersWithPermission(PERMISSIONS.WINNER_SOURCING_SUBMIT);
+        const match = researchers.find((u) => u.id === researcherId);
+        if (!match) {
+          return NextResponse.json(
+            { error: "User not found or has no winner_sourcing:submit" },
+            { status: 400 },
+          );
+        }
+        researcherName = (match.full_name || match.email || "").trim();
+      }
+      const bunch = await assignResearcherToBunch({
+        bunch_id: id,
+        assigned_researcher_id: researcherId,
+        assigned_researcher_name: researcherName,
+      });
+      return NextResponse.json({ bunch });
+    }
+
     if (body.assigned_creative_id !== undefined || body.action === "assign_creative") {
       const result = await assignCreativeToBunch({
         bunch_id: id,
@@ -166,6 +200,15 @@ export async function POST(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const { id } = await params;
+  // A researcher can only fill a bunch assigned to them (or one with no researcher yet).
+  if (!(await hasPermission(session, PERMISSIONS.WINNER_SOURCING_MANAGE))) {
+    const target = await getVideoBunch(id);
+    if (!target) return NextResponse.json({ error: "Bunch not found" }, { status: 404 });
+    const identityIds = await getResearcherIdentityIds(session.airtableUserId ?? session.id);
+    if (!isBunchVisibleToResearcher(target, identityIds)) {
+      return NextResponse.json({ error: "This bunch is assigned to another researcher" }, { status: 403 });
+    }
+  }
   const body = (await req.json()) as Record<string, unknown>;
   const video_type = coerceSlotVideoType(body.video_type);
   if (!video_type) {

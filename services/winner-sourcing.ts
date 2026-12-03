@@ -98,6 +98,9 @@ export type VideoBunch = {
   /** Source of truth: creative who scripts all slots in this bunch. */
   assigned_creative_id: string;
   assigned_creative_name: string;
+  /** Researcher who fills this bunch. Empty = open to every researcher. */
+  assigned_researcher_id: string;
+  assigned_researcher_name: string;
   /** Filmer assigned to the bunch (any fill/approval state). */
   assigned_filmer_id: string;
   assigned_filmer_name: string;
@@ -237,6 +240,8 @@ function mapBunch(row: Record<string, unknown>): VideoBunch {
     status: coerceBunchStatus(row.status),
     assigned_creative_id: String(row.assigned_creative_id ?? ""),
     assigned_creative_name: String(row.assigned_creative_name ?? ""),
+    assigned_researcher_id: String(row.assigned_researcher_id ?? ""),
+    assigned_researcher_name: String(row.assigned_researcher_name ?? ""),
     assigned_filmer_id: String(row.assigned_filmer_id ?? ""),
     assigned_filmer_name: String(row.assigned_filmer_name ?? ""),
     filming_status: coerceFilmingStatus(row.filming_status),
@@ -1220,6 +1225,75 @@ export async function updateVideoBunchStatus(
     .single();
   if (error) throw new Error(`updateVideoBunchStatus: ${error.message}`);
   return mapBunch(data as Record<string, unknown>);
+}
+
+/** Assign (or clear, with an empty id) the researcher who fills this bunch. */
+export async function assignResearcherToBunch(input: {
+  bunch_id: string;
+  assigned_researcher_id: string;
+  assigned_researcher_name: string;
+}): Promise<VideoBunch> {
+  const researcherId = input.assigned_researcher_id.trim();
+  const sb = getSupabaseServiceClient();
+  const { data, error } = await sb
+    .from("video_bunches")
+    .update({
+      assigned_researcher_id: researcherId || null,
+      assigned_researcher_name: researcherId ? input.assigned_researcher_name.trim() : "",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.bunch_id)
+    .select("*")
+    .maybeSingle();
+  if (error) throw new Error(`assignResearcherToBunch: ${error.message}`);
+  if (!data) throw new Error("Bunch not found");
+  return mapBunch(data as Record<string, unknown>);
+}
+
+/**
+ * Researcher visibility rule: a bunch assigned to someone is visible only to that
+ * researcher; a bunch with no researcher is visible to every researcher.
+ * `identityIds` = the user's id plus aliases (see expandAssignmentIdentityIds).
+ */
+export function isBunchVisibleToResearcher(
+  bunch: Pick<VideoBunch, "assigned_researcher_id">,
+  identityIds: readonly string[],
+): boolean {
+  const assigned = (bunch.assigned_researcher_id ?? "").trim();
+  if (!assigned) return true;
+  return identityIds.includes(assigned);
+}
+
+/** Identity ids to match against `assigned_researcher_id` for this user. */
+export async function getResearcherIdentityIds(userId: string): Promise<string[]> {
+  const id = userId.trim();
+  if (!id) return [];
+  const { expandAssignmentIdentityIds } = await import("@/lib/assignment-identity");
+  const ids = await expandAssignmentIdentityIds(id).catch(() => [id]);
+  return ids.includes(id) ? ids : [id, ...ids];
+}
+
+/**
+ * Creators whose bunches this researcher works on: any bunch assigned to them (open or
+ * closed), plus open bunches nobody is assigned to yet. Used to scope Lookalike Lists.
+ */
+export async function listModelIdsVisibleToResearcher(userId: string): Promise<string[]> {
+  const identityIds = await getResearcherIdentityIds(userId);
+  const sb = getSupabaseServiceClient();
+  const { data, error } = await sb
+    .from("video_bunches")
+    .select("model_id, status, assigned_researcher_id");
+  if (error) throw new Error(`listModelIdsVisibleToResearcher: ${error.message}`);
+  const out = new Set<string>();
+  for (const r of (data ?? []) as Record<string, unknown>[]) {
+    const modelId = String(r.model_id ?? "").trim();
+    if (!modelId) continue;
+    const assigned = String(r.assigned_researcher_id ?? "").trim();
+    if (assigned ? identityIds.includes(assigned) : coerceBunchStatus(r.status) === "open") {
+      out.add(modelId);
+    }
+  }
+  return [...out];
 }
 
 export async function renameVideoBunch(id: string, name: string): Promise<VideoBunch> {

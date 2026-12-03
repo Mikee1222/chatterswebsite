@@ -37,7 +37,11 @@ export default async function AdminBunchesPage({
     ? await hasPermission(user, PERMISSIONS.EDITING_MANAGE)
     : false;
 
-  const [bunches, gunzoModels, creativeUsers, filmerUsers, editorUsers, pipeline] =
+  const canAssignResearcher = user
+    ? await hasPermission(user, PERMISSIONS.WINNER_SOURCING_MANAGE)
+    : false;
+
+  const [bunches, gunzoModels, creativeUsers, filmerUsers, editorUsers, pipeline, researcherUsers] =
     await Promise.all([
       listVideoBunches().catch(() => []),
       listActiveGunzoTeamModelss().catch(() => []),
@@ -53,6 +57,9 @@ export default async function AdminBunchesPage({
         foldersByBunch: {},
         modelRunways: [],
       })),
+      canAssignResearcher
+        ? listUsersWithPermission(PERMISSIONS.WINNER_SOURCING_SUBMIT).catch(() => [])
+        : Promise.resolve([]),
     ]);
 
   const filmingProgress = canManageFilming
@@ -97,6 +104,16 @@ export default async function AdminBunchesPage({
     .filter((c) => c.id && c.name)
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  const researchers: BunchStaffOption[] = researcherUsers
+    .map((u) => ({
+      id: u.id,
+      name: (u.full_name || u.email || "").trim(),
+      email: u.email || "",
+      role: u.role || "other",
+    }))
+    .filter((c) => c.id && c.name)
+    .sort((a, b) => a.name.localeCompare(b.name));
+
   return (
     <div className="w-full max-w-full px-4 py-6 md:px-6">
       <AdminBunchesClient
@@ -105,6 +122,8 @@ export default async function AdminBunchesPage({
         creatives={creatives}
         filmers={filmers}
         editors={editors}
+        researchers={researchers}
+        canAssignResearcher={canAssignResearcher}
         canManageFilming={canManageFilming}
         canManageEditing={canManageEditing}
         initialFilmingProgress={filmingProgress}

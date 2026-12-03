@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { getSessionFromCookies } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
 import { PERMISSIONS } from "@/lib/permissions";
-import { createVideoBunch, listVideoBunches } from "@/services/winner-sourcing";
+import {
+  createVideoBunch,
+  getResearcherIdentityIds,
+  isBunchVisibleToResearcher,
+  listVideoBunches,
+} from "@/services/winner-sourcing";
 import { coerceBunchKind, coerceBunchStatus } from "@/lib/winner-sourcing-helpers";
 
 export async function GET(req: Request) {
@@ -18,14 +23,18 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const status = coerceBunchStatus(url.searchParams.get("status") || "open");
-  // Researchers get all open bunches (overview + submit); managers/reviewers get filtered or all.
+  // Researchers get open bunches only (scoped below); managers/reviewers get filtered or all.
   const canSeeAll = canManage || canReview;
   const bunches = await listVideoBunches(
     url.searchParams.has("status") ? { status } : canSeeAll ? undefined : { status: "open" },
   );
-  const filtered = canSeeAll
-    ? bunches
-    : bunches.filter((b) => b.status === "open");
+  let filtered = canSeeAll ? bunches : bunches.filter((b) => b.status === "open");
+
+  // Researchers (submit only) see the bunches assigned to them, plus bunches nobody is assigned to.
+  if (!canSeeAll && !canHom) {
+    const identityIds = await getResearcherIdentityIds(session.airtableUserId ?? session.id);
+    filtered = filtered.filter((b) => isBunchVisibleToResearcher(b, identityIds));
+  }
 
   return NextResponse.json({ bunches: filtered });
 }
