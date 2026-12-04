@@ -283,25 +283,60 @@ async function selectAllByTaskIds<T extends SbRow>(
   return out;
 }
 
-export async function fetchPhasesGroupedByTaskId(taskIds: string[]): Promise<Record<string, TaskPhase[]>> {
+/** Columns needed for progress counts / overdue / notes — skips description blobs where unused. */
+const PHASE_PROGRESS_COLS =
+  "id, airtable_id, phase_id, task_id, task_title, phase_number, title, status, scheduled_time, start_time, end_time, assigned_va_id, assigned_va_name, assigned_model_id, assigned_model_name, region, completed_at, created_at";
+const ITEM_PROGRESS_COLS =
+  "id, airtable_id, item_id, phase_id, task_id, title, description, requires_screenshot, screenshot, status, completed_by_va_id, completed_by_va_name, completed_at, sort_order, step_type";
+
+export type FetchPhasesMode = "full" | "progress";
+
+/**
+ * @param mode `full` (default) — select * + sign all screenshot URLs.
+ *   `progress` — slim columns only; screenshot arrays kept for presence checks but not signed
+ *   (admin home / progress counts don't need viewable proof URLs).
+ */
+export async function fetchPhasesGroupedByTaskId(
+  taskIds: string[],
+  options?: { mode?: FetchPhasesMode },
+): Promise<Record<string, TaskPhase[]>> {
+  const mode = options?.mode ?? "full";
   const ids = [...new Set(taskIds.map((t) => t.trim()).filter(Boolean))];
   if (!ids.length) return {};
 
   const { queryIds, aliasesFor } = await expandTaskIdAliases(ids);
 
+  const phaseCols = mode === "progress" ? PHASE_PROGRESS_COLS : "*";
+  const itemCols = mode === "progress" ? ITEM_PROGRESS_COLS : "*";
+
   const [phaseData, itemData] = await Promise.all([
-    selectAllByTaskIds<PhaseRow>(T_PHASES, queryIds, "phase_number"),
-    selectAllByTaskIds<ItemRow>(T_ITEMS, queryIds, "sort_order"),
+    selectAllByTaskIds<PhaseRow>(T_PHASES, queryIds, "phase_number", phaseCols),
+    selectAllByTaskIds<ItemRow>(T_ITEMS, queryIds, "sort_order", itemCols),
   ]);
 
   const rawItems = itemData;
-  const allScreenshotUrls = rawItems.flatMap((row) =>
-    Array.isArray(row.screenshot)
-      ? row.screenshot.filter((u): u is string => typeof u === "string" && u.length > 0)
-      : [],
-  );
-  const signedMap = await batchSignUrlMap(allScreenshotUrls);
-  const items = rawItems.map((row) => mapItemFromSigned(row, signedMap));
+  let items: PhaseItem[];
+  if (mode === "progress") {
+    // Presence-only: keep raw path count for screenshotsRequired/Provided without signing.
+    items = rawItems.map((row) =>
+      mapItemFromSigned(
+        row,
+        new Map(
+          (Array.isArray(row.screenshot) ? row.screenshot : [])
+            .filter((u): u is string => typeof u === "string" && u.length > 0)
+            .map((u) => [u, u]),
+        ),
+      ),
+    );
+  } else {
+    const allScreenshotUrls = rawItems.flatMap((row) =>
+      Array.isArray(row.screenshot)
+        ? row.screenshot.filter((u): u is string => typeof u === "string" && u.length > 0)
+        : [],
+    );
+    const signedMap = await batchSignUrlMap(allScreenshotUrls);
+    items = rawItems.map((row) => mapItemFromSigned(row, signedMap));
+  }
 
   // O(items) index — avoid O(phases × items) filter (Warm-Up ≈ 76 items/task; progress batches hundreds).
   const itemsByPhaseKey = new Map<string, PhaseItem[]>();
@@ -400,9 +435,38 @@ export async function fetchPhasesGroupedByTaskId(taskIds: string[]): Promise<Rec
   return byTaskId;
 }
 
-export async function getPhasesByTask(taskId: string): Promise<TaskPhase[]> {
-  const grouped = await fetchPhasesGroupedByTaskId([taskId]);
+export async function getPhasesByTask(
+  taskId: string,
+  options?: { mode?: FetchPhasesMode },
+): Promise<TaskPhase[]> {
+  const grouped = await fetchPhasesGroupedByTaskId([taskId], options);
   return grouped[taskId] ?? [];
+}
+
+/**
+ * Model assignments only — spawn path must not hydrate Warm-Up checklists (~76 items).
+ */
+export async function getPhaseModelAssignments(
+  taskId: string,
+): Promise<Array<{ assigned_model_id: string; assigned_model_name: string }>> {
+  const id = taskId.trim();
+  if (!id) return [];
+  const { queryIds } = await expandTaskIdAliases([id]);
+  if (!queryIds.length) return [];
+  const rows = await selectAllByTaskIds<{
+    assigned_model_id?: string | null;
+    assigned_model_name?: string | null;
+  } & SbRow>(T_PHASES, queryIds, "phase_number", "id, assigned_model_id, assigned_model_name");
+  const out: Array<{ assigned_model_id: string; assigned_model_name: string }> = [];
+  for (const row of rows) {
+    const mid = String(row.assigned_model_id ?? "").trim();
+    if (!mid || out.some((x) => x.assigned_model_id === mid)) continue;
+    out.push({
+      assigned_model_id: mid,
+      assigned_model_name: String(row.assigned_model_name ?? "").trim(),
+    });
+  }
+  return out;
 }
 
 /**

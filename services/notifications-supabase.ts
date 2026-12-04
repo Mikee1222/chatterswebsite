@@ -142,6 +142,7 @@ export async function createNotification(fields: {
 
   try {
     const inserted = await sbInsert<Row>(TABLE, row);
+    invalidateUnreadCountCache(fields.user_id);
     return mapRow(inserted);
   } catch (err) {
     devLog(
@@ -235,10 +236,22 @@ function formatSupabaseError(error: unknown): string {
   }
 }
 
+/** Per-user unread count cache — collapses SSR layout + client poll + mark-read races. */
+const UNREAD_COUNT_CACHE_TTL_MS = 20_000;
+const unreadCountCache = new Map<string, { count: number; expiresAt: number }>();
+
+function invalidateUnreadCountCache(userId: string) {
+  unreadCountCache.delete(userId);
+}
+
 export async function getUnreadCount(userId: string): Promise<number> {
+  const cached = unreadCountCache.get(userId);
+  if (cached && cached.expiresAt > Date.now()) return cached.count;
+
   const sb = getSupabaseServiceClient();
   // read_at is `date` — do NOT use `read_at.eq.` / empty string (PostgREST 22007).
   // Uses idx_notifications_user_unread_read_at (user_id) WHERE read_at IS NULL.
+  // head:true count only — never select rows with limit/offset.
   try {
     const { count, error } = await sb
       .from(TABLE)
@@ -254,7 +267,9 @@ export async function getUnreadCount(userId: string): Promise<number> {
       });
       throw new Error(`getUnreadCount: ${detail || "unknown Supabase error"}`);
     }
-    return count ?? 0;
+    const result = count ?? 0;
+    unreadCountCache.set(userId, { count: result, expiresAt: Date.now() + UNREAD_COUNT_CACHE_TTL_MS });
+    return result;
   } catch (err) {
     if (err instanceof Error && err.message.startsWith("getUnreadCount:")) throw err;
     const detail = formatSupabaseError(err);
@@ -277,6 +292,7 @@ export async function markAsRead(recordId: string, userId: string) {
     read_at: readAtValue.slice(0, 10), // column is date in schema
     is_read: true,
   });
+  invalidateUnreadCountCache(userId);
   // Prefer full ISO if column accepts timestamptz-as-text; re-check
   // Schema uses `date` for read_at — store YYYY-MM-DD; AppNotification allows string.
   return mapRow(updated);
@@ -288,6 +304,7 @@ export async function deleteNotificationForUser(recordId: string, expectedUserId
     throw new Error("Notification not found or access denied");
   }
   await sbDeleteByPublicId(TABLE, recordId);
+  invalidateUnreadCountCache(expectedUserId);
 }
 
 export async function markAllAsRead(userId: string) {
@@ -312,6 +329,7 @@ export async function markAllAsRead(userId: string) {
       console.error(NOTIFY_UI_DEBUG, "mark_all_read_row_failed", err);
     }
   }
+  invalidateUnreadCountCache(userId);
   return patched;
 }
 

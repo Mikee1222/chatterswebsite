@@ -211,7 +211,8 @@ export default async function AdminHomePage({
               flattenedTasks.map((t) => ({
                 taskId: t.id,
                 sourceTaskId: t.virtual_source_task_id ?? null,
-              }))
+              })),
+              { mode: "progress" },
             )
           : {};
 

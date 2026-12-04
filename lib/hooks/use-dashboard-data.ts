@@ -59,8 +59,10 @@ export function useNotificationsUnreadCount(options?: {
     dashboardSwrKeys.notificationsUnreadCount,
     dashboardFetcher,
     {
-      refreshInterval: options?.refreshInterval ?? 30_000,
+      refreshInterval: options?.refreshInterval ?? 60_000,
       fallbackData: options?.initialData,
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
       ...options?.swr,
     }
   );

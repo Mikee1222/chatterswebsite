@@ -20,7 +20,6 @@ import { useNotificationCenter } from "@/contexts/notification-center-context";
 import { NotificationCenterContent } from "@/components/notification-center-content";
 import {
   dashboardSwrKeys,
-  useAdaptiveRefreshInterval,
   useNotificationsUnreadCount,
 } from "@/lib/hooks/use-dashboard-data";
 import type { AppNotification } from "@/types";
@@ -50,13 +49,16 @@ export function NotificationBell({ role }: NotificationBellProps) {
   const open = centerContext ? centerContext.open : localOpen;
   const setOpen = centerContext ? centerContext.setOpen : setLocalOpen;
 
-  const unreadRefreshInterval = useAdaptiveRefreshInterval(0, 0);
+  // RealtimeProvider owns the 60s visibility-aware poll + SSR initial value.
+  // Keep SWR as a sync mirror only — never poll or revalidate on mount/focus.
   const unreadQuery = useNotificationsUnreadCount({
     initialData: { count: 0 },
-    refreshInterval: unreadRefreshInterval,
+    refreshInterval: 0,
     swr: {
       revalidateOnMount: false,
       revalidateIfStale: false,
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
     },
   });
   const unreadCount = realtime ? realtime.unreadCount : (unreadQuery.data?.count ?? 0);

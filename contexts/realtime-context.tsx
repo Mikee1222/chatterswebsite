@@ -94,7 +94,8 @@ export function RealtimeProvider({
     addToastRef.current?.(notification);
   }, []);
 
-  const lastRefreshRef = useRef(0);
+  // Seed throttle so mount does not immediately re-fetch SSR initialUnreadCount.
+  const lastRefreshRef = useRef(Date.now());
   const inFlightRef = useRef(false);
   const REFRESH_MIN_MS = 5000;
 
@@ -215,7 +216,7 @@ export function RealtimeProvider({
 
   const isSupabaseBackend = useIsSupabaseBackend();
 
-  // Supabase: replace 30s unread poll with postgres/broadcast invalidate → targeted refresh
+  // Supabase: postgres/broadcast invalidate → targeted refresh (supplements 60s poll)
   useSupabaseRealtime({
     tables: ["notifications"],
     enabled: isSupabaseBackend && !wsUrl,
@@ -225,15 +226,25 @@ export function RealtimeProvider({
     },
   });
 
-  // When WebSocket is not configured and not on Supabase, poll unread count (Airtable path)
-  const POLL_INTERVAL_MS = 30000;
+  // Poll every 60s while the tab is visible. SSR seeds initialUnreadCount — do not
+  // fetch on mount (avoids double-calling with layout getUnreadCount). On tab
+  // becoming visible again, do one fetch.
+  const POLL_INTERVAL_MS = 60_000;
   useEffect(() => {
-    if (wsUrl || isSupabaseBackend) return;
-    const t = setInterval(() => {
-      refreshUnreadCount().then(() => {});
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(t);
-  }, [wsUrl, isSupabaseBackend, refreshUnreadCount]);
+    const pollIfVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      void refreshUnreadCount();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refreshUnreadCount();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    const t = setInterval(pollIfVisible, POLL_INTERVAL_MS);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshUnreadCount]);
 
   useEffect(() => {
     if (!wsUrl) return;

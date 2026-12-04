@@ -144,17 +144,12 @@ async function resolveSpawnModelFields(
     return { assigned_model_ids: fromAnchorIds, assigned_model_names: fromAnchorNames };
   }
 
-  const { getPhasesByTask } = await import("@/services/task-phases");
-  const phases = await getPhasesByTask(sourceTaskId);
-  const ids: string[] = [];
-  const names: string[] = [];
-  for (const phase of phases) {
-    const id = phase.assigned_model_id?.trim() ?? "";
-    if (!id || ids.includes(id)) continue;
-    ids.push(id);
-    names.push(phase.assigned_model_name?.trim() ?? "");
-  }
-  return { assigned_model_ids: ids, assigned_model_names: names };
+  const { getPhaseModelAssignments } = await import("@/services/task-phases");
+  const models = await getPhaseModelAssignments(sourceTaskId);
+  return {
+    assigned_model_ids: models.map((m) => m.assigned_model_id),
+    assigned_model_names: models.map((m) => m.assigned_model_name),
+  };
 }
 
 function buildSpawnInput(

@@ -260,9 +260,14 @@ function groupPhasesFromRecords(
   return byTaskId;
 }
 
-async function fetchPhasesGroupedByTaskId(taskIds: string[]): Promise<Record<string, TaskPhase[]>> {
+export type FetchPhasesMode = "full" | "progress";
+
+async function fetchPhasesGroupedByTaskId(
+  taskIds: string[],
+  options?: { mode?: FetchPhasesMode },
+): Promise<Record<string, TaskPhase[]>> {
   if (isSupabaseBackend()) {
-    return (await import("./task-phases-supabase")).fetchPhasesGroupedByTaskId(taskIds);
+    return (await import("./task-phases-supabase")).fetchPhasesGroupedByTaskId(taskIds, options);
   }
   const formula = formulaTaskIdIn(taskIds);
   if (!formula) return {};
@@ -281,10 +286,34 @@ async function fetchPhasesGroupedByTaskId(taskIds: string[]): Promise<Record<str
   return groupPhasesFromRecords(phaseRecords, itemRecords);
 }
 
-export async function getPhasesByTask(taskId: string): Promise<TaskPhase[]> {
+export async function getPhasesByTask(
+  taskId: string,
+  options?: { mode?: FetchPhasesMode },
+): Promise<TaskPhase[]> {
   if (isVirtualVaTaskId(taskId)) return [];
-  const grouped = await fetchPhasesGroupedByTaskId([taskId]);
+  const grouped = await fetchPhasesGroupedByTaskId([taskId], options);
   return grouped[taskId] ?? [];
+}
+
+/** Model assignments only — avoids full checklist hydrate for spawn. */
+export async function getPhaseModelAssignments(
+  taskId: string,
+): Promise<Array<{ assigned_model_id: string; assigned_model_name: string }>> {
+  if (isVirtualVaTaskId(taskId)) return [];
+  if (isSupabaseBackend()) {
+    return (await import("./task-phases-supabase")).getPhaseModelAssignments(taskId);
+  }
+  const phases = await getPhasesByTask(taskId);
+  const out: Array<{ assigned_model_id: string; assigned_model_name: string }> = [];
+  for (const phase of phases) {
+    const mid = phase.assigned_model_id?.trim() ?? "";
+    if (!mid || out.some((x) => x.assigned_model_id === mid)) continue;
+    out.push({
+      assigned_model_id: mid,
+      assigned_model_name: phase.assigned_model_name?.trim() ?? "",
+    });
+  }
+  return out;
 }
 
 /**
@@ -399,9 +428,11 @@ export type TaskPhaseDisplaySpec = {
 
 /**
  * Batch display fetch: one Airtable OR query for all real/source task ids, then per-request projection.
+ * Pass `mode: "progress"` when callers only need counts/status (skips screenshot signing on Supabase).
  */
 export async function getPhasesForTasksDisplay(
   specs: TaskPhaseDisplaySpec[],
+  options?: { mode?: FetchPhasesMode },
 ): Promise<Record<string, TaskPhase[]>> {
   const result: Record<string, TaskPhase[]> = {};
   const airtableIds = new Set<string>();
@@ -425,7 +456,8 @@ export async function getPhasesForTasksDisplay(
     }
   }
 
-  const grouped = airtableIds.size > 0 ? await fetchPhasesGroupedByTaskId([...airtableIds]) : {};
+  const grouped =
+    airtableIds.size > 0 ? await fetchPhasesGroupedByTaskId([...airtableIds], options) : {};
 
   for (const id of realTaskIds) {
     result[id] = grouped[id] ?? [];
