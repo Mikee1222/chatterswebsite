@@ -59,7 +59,6 @@ type BriefGroup = {
   briefs: PostingBrief[];
   posted: number;
   total: number;
-  hasPending: boolean;
 };
 
 const COLLAPSE_STORAGE_KEY = "posting-briefs-collapsed-groups";
@@ -93,11 +92,6 @@ function briefProgress(b: PostingBrief): { posted: number; total: number } {
 function briefFullyPosted(b: PostingBrief): boolean {
   const { posted, total } = briefProgress(b);
   return total > 0 && posted >= total;
-}
-
-function briefHasPendingPosts(b: PostingBrief): boolean {
-  const { posted, total } = briefProgress(b);
-  return total === 0 || posted < total;
 }
 
 function readCollapsedMap(): Record<string, boolean> {
@@ -140,7 +134,6 @@ function buildModelCycleGroups(
       existing.briefs.push(b);
       existing.posted += posted;
       existing.total += total;
-      if (briefHasPendingPosts(b)) existing.hasPending = true;
     } else {
       map.set(key, {
         key,
@@ -149,7 +142,6 @@ function buildModelCycleGroups(
         briefs: [b],
         posted,
         total,
-        hasPending: briefHasPendingPosts(b),
       });
     }
   }
@@ -351,7 +343,8 @@ export function PostingBriefsClient({
       if (Object.prototype.hasOwnProperty.call(collapsed, group.key)) {
         return !collapsed[group.key];
       }
-      return group.hasPending;
+      // No stored preference → collapsed for all users
+      return false;
     },
     [collapsed],
   );
