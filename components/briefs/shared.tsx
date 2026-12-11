@@ -793,7 +793,52 @@ export type BriefStat = {
   tooltip?: string;
 };
 
-export function BriefStatsRow({ stats }: { stats: BriefStat[] }) {
+export function BriefStatsRow({
+  stats,
+  compact,
+}: {
+  stats: BriefStat[];
+  /** Single compact row instead of equal grid boxes. */
+  compact?: boolean;
+}) {
+  if (compact) {
+    return (
+      <div
+        className={cn(
+          VA_CARD,
+          "flex flex-wrap items-stretch gap-px overflow-hidden border border-white/[0.08] bg-white/[0.04] p-0",
+        )}
+      >
+        {stats.map((s, i) => (
+          <div
+            key={s.label}
+            title={s.tooltip}
+            className={cn(
+              "flex min-w-[5.5rem] flex-1 flex-col justify-center gap-0.5 px-3 py-2.5",
+              i > 0 && "border-l border-white/[0.06]",
+            )}
+          >
+            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-white/40">
+              {s.label}
+            </p>
+            <p
+              className={cn(
+                "text-lg font-semibold tabular-nums tracking-tight",
+                s.accent === "pink" && "text-[#FFB6DE]",
+                s.accent === "emerald" && "text-emerald-300",
+                s.accent === "amber" && "text-amber-200",
+                (!s.accent || s.accent === "champagne" || s.accent === "white") &&
+                  "text-[#E8D5B5]",
+              )}
+            >
+              <CountUp value={s.value} />
+            </p>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
       {stats.map((s) => (
@@ -843,6 +888,60 @@ export function BriefCardSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
+export function BriefProgressBar({
+  posted,
+  total,
+  className,
+}: {
+  posted: number;
+  total: number;
+  className?: string;
+}) {
+  if (total <= 0) return null;
+  const pct = Math.min(100, Math.round((posted / total) * 100));
+  const done = posted >= total;
+  return (
+    <div className={cn("flex min-w-[4.5rem] items-center gap-2", className)}>
+      <div className="h-1.5 min-w-[3rem] flex-1 overflow-hidden rounded-full bg-white/[0.08]">
+        <div
+          className={cn(
+            "h-full rounded-full transition-[width]",
+            done ? "bg-emerald-400/80" : "bg-[#D4AF8C]/70",
+          )}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <span
+        className={cn(
+          "shrink-0 text-[10px] font-semibold tabular-nums",
+          done ? "text-emerald-300/90" : "text-white/45",
+        )}
+      >
+        {posted}/{total}
+      </span>
+    </div>
+  );
+}
+
+export function BriefMetaChip({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-md border border-white/15 bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-white/65",
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
 export type BriefCardProps = {
   href?: string;
   selected?: boolean;
@@ -855,6 +954,16 @@ export type BriefCardProps = {
   progressHint?: string;
   /** Posting briefs: Athens calendar month + creation date */
   monthMeta?: { monthLabel: string; createdLabel: string } | null;
+  /** Optional C# / P# chips (posting briefs). */
+  titleChips?: { cycle?: string; position?: string } | null;
+  /** Account handle line (posting briefs). */
+  accountHandle?: string | null;
+  /** Posted / total progress bar (posting briefs). */
+  progress?: { posted: number; total: number } | null;
+  /** Fade fully completed briefs. */
+  faded?: boolean;
+  /** Compact priority/status badges; urgent shows a red dot. */
+  compactBadges?: boolean;
 };
 
 export function BriefCard({
@@ -868,17 +977,59 @@ export function BriefCard({
   deadlineAt,
   progressHint,
   monthMeta,
+  titleChips,
+  accountHandle,
+  progress,
+  faded,
+  compactBadges,
 }: BriefCardProps) {
   const reduce = useReducedMotion();
+  const urgent = priority === "urgent";
+  const handle = accountHandle?.trim()
+    ? accountHandle.startsWith("@")
+      ? accountHandle
+      : `@${accountHandle}`
+    : "";
+
   const content = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 font-medium text-white/90">{title || "Untitled"}</p>
-        <PriorityPill priority={priority} />
+        <div className="min-w-0 space-y-1.5">
+          <p className="min-w-0 font-medium text-white/90">{title || "Untitled"}</p>
+          {titleChips?.cycle || titleChips?.position ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {titleChips.cycle ? <BriefMetaChip>{titleChips.cycle}</BriefMetaChip> : null}
+              {titleChips.position ? <BriefMetaChip>{titleChips.position}</BriefMetaChip> : null}
+            </div>
+          ) : null}
+        </div>
+        {compactBadges ? (
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                urgent
+                  ? "border-rose-400/40 bg-rose-500/15 text-rose-100"
+                  : "border-white/10 bg-white/[0.04] text-white/40",
+              )}
+            >
+              {urgent ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-400" aria-hidden />
+              ) : null}
+              {urgent ? "Urgent" : "Normal"}
+            </span>
+            <StatusBadge status={status} />
+          </div>
+        ) : (
+          <PriorityPill priority={priority} />
+        )}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {modelName ? <ModelChip name={modelName} /> : null}
-        <StatusBadge status={status} />
+        {modelName && !titleChips ? <ModelChip name={modelName} /> : null}
+        {!compactBadges ? <StatusBadge status={status} /> : null}
+        {handle ? (
+          <span className="text-xs text-white/50">{handle}</span>
+        ) : null}
         {monthMeta ? (
           <span
             className="inline-flex flex-wrap items-baseline gap-x-1.5 rounded-md border border-white/15 bg-white/[0.04] px-2 py-0.5 text-[10px] text-white/60"
@@ -893,7 +1044,9 @@ export function BriefCard({
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         {deadlineAt ? <DeadlineBadge deadlineAt={deadlineAt} /> : null}
-        {progressHint ? (
+        {progress && progress.total > 0 ? (
+          <BriefProgressBar posted={progress.posted} total={progress.total} className="ml-auto" />
+        ) : progressHint ? (
           <p className="text-xs text-white/40">{progressHint}</p>
         ) : null}
       </div>
@@ -906,6 +1059,7 @@ export function BriefCard({
     selected
       ? "border-[#D4AF8C]/45 bg-[#D4AF8C]/10 shadow-[0_0_24px_-10px_rgba(212,175,140,0.35)]"
       : "border-white/[0.08] bg-white/[0.03] hover:border-white/20",
+    faded && "opacity-55",
   );
 
   if (href) {
@@ -913,7 +1067,7 @@ export function BriefCard({
       <motion.div
         layout={!reduce}
         initial={reduce ? false : { opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
+        animate={{ opacity: faded ? 0.55 : 1, y: 0 }}
       >
         <Link href={href} className={className}>
           {content}
@@ -927,7 +1081,7 @@ export function BriefCard({
       type="button"
       layout={!reduce}
       initial={reduce ? false : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
+      animate={{ opacity: faded ? 0.55 : 1, y: 0 }}
       onClick={onClick}
       className={className}
     >
@@ -983,7 +1137,10 @@ export function BriefFilterToolbar({
   onViewModeChange,
   showBoard,
   filterControls,
+  primaryFilters,
+  moreFilters,
   sortControl,
+  sticky,
 }: {
   search: string;
   onSearchChange: (v: string) => void;
@@ -995,15 +1152,40 @@ export function BriefFilterToolbar({
   viewMode?: "list" | "board";
   onViewModeChange?: (m: "list" | "board") => void;
   showBoard?: boolean;
-  filterControls: React.ReactNode;
+  /** Legacy: all filters in one row (recording / editing). */
+  filterControls?: React.ReactNode;
+  /** Primary row filters (e.g. Model, Month, Status). */
+  primaryFilters?: React.ReactNode;
+  /** Filters hidden behind “More filters”. */
+  moreFilters?: React.ReactNode;
   sortControl?: React.ReactNode;
+  /** Stick under the page header while scrolling. */
+  sticky?: boolean;
 }) {
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [moreOpen, setMoreOpen] = React.useState(false);
+  const useSplitFilters = primaryFilters != null;
+
+  const sheetBody = useSplitFilters ? (
+    <div className="space-y-4">
+      {primaryFilters}
+      {moreFilters}
+      {sortControl}
+    </div>
+  ) : (
+    <div className="space-y-4">{filterControls}</div>
+  );
 
   return (
-    <FilterBar className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[12rem] flex-1">
+    <FilterBar
+      className={cn(
+        "space-y-3",
+        sticky &&
+          "sticky top-0 z-30 border border-white/[0.08] bg-[#0A0A0A]/92 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.65)] backdrop-blur-md",
+      )}
+    >
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="relative min-w-[12rem] w-full flex-1 sm:min-w-[18rem]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/30" />
           <input
             value={search}
@@ -1049,13 +1231,46 @@ export function BriefFilterToolbar({
             </button>
           </div>
         ) : null}
-        {sortControl}
+        {!useSplitFilters ? sortControl : null}
       </div>
 
-      <div className="hidden flex-wrap items-end gap-3 md:flex">
-        <Filter className="mb-2.5 h-4 w-4 text-white/35" aria-hidden />
-        {filterControls}
-      </div>
+      {useSplitFilters ? (
+        <div className="hidden flex-wrap items-end gap-3 md:flex">
+          {primaryFilters}
+          {moreFilters || sortControl ? (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                aria-expanded={moreOpen}
+                className={cn(
+                  VA_BTN_SECONDARY,
+                  "inline-flex min-h-11 items-center gap-2 px-3 text-xs",
+                  moreOpen && "border-[#D4AF8C]/55 bg-[#D4AF8C]/[0.08]",
+                )}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                More filters
+                <ChevronDown
+                  className={cn("h-3.5 w-3.5 transition", moreOpen && "rotate-180")}
+                  aria-hidden
+                />
+              </button>
+              {moreOpen ? (
+                <div className="absolute right-0 z-40 mt-2 min-w-[14rem] space-y-3 rounded-2xl border border-white/10 bg-[#121012] p-3 shadow-2xl">
+                  {moreFilters}
+                  {sortControl}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div className="hidden flex-wrap items-end gap-3 md:flex">
+          <Filter className="mb-2.5 h-4 w-4 text-white/35" aria-hidden />
+          {filterControls}
+        </div>
+      )}
 
       {chips.length ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -1073,7 +1288,7 @@ export function BriefFilterToolbar({
       ) : null}
 
       <BriefFiltersSheet open={sheetOpen} onClose={() => setSheetOpen(false)}>
-        <div className="space-y-4">{filterControls}</div>
+        {sheetBody}
         <button
           type="button"
           className={cn(VA_BTN_PRIMARY, "mt-6 w-full min-h-12")}

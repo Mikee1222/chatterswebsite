@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  ArrowLeft,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -20,7 +21,9 @@ import { VA_BTN_PRIMARY, VA_BTN_SECONDARY, VA_FILTER_INPUT } from "@/lib/va-task
 import {
   BriefCopyButton,
   BriefFlowStrip,
+  BriefMetaChip,
   BriefPreText,
+  BriefProgressBar,
   BriefSectionNav,
   CopyField,
   LocalChecklist,
@@ -32,6 +35,7 @@ import {
   StatusStepper,
   POSTING_STATUS_STEPS,
 } from "@/components/briefs/shared";
+import { briefDisplayTitle, parseBriefTitle } from "@/lib/brief-title";
 import { getPostingBriefMonthInfo } from "@/lib/posting-brief-month";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -43,6 +47,11 @@ type Props = {
   editingBriefId?: string | null;
   /** Called with the fresh brief after a post is marked / unmarked as posted. */
   onBriefChange?: (brief: PostingBrief) => void;
+  /** Manage actions (Edit / Duplicate / Archive) shown in the sticky header. */
+  headerActions?: React.ReactNode;
+  /** Mobile: back to list. */
+  onBack?: () => void;
+  showBackOnMobile?: boolean;
 };
 
 function postedCount(brief: Pick<PostingBrief, "posts">): { posted: number; total: number } {
@@ -345,12 +354,14 @@ function PostCard({
         post.posted_at ? "border-emerald-400/20" : "border-white/[0.1]",
       )}
     >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/45">
-          Post {index + 1}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/45">
+            Post {index + 1}
+          </p>
           <span
             className={cn(
-              "ml-2 rounded-md border px-1.5 py-0.5 text-[10px] tracking-[0.1em]",
+              "rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.1em]",
               post.placement === "trial"
                 ? "border-sky-400/30 bg-sky-400/10 text-sky-200"
                 : "border-[#D4AF8C]/30 bg-[#D4AF8C]/10 text-[#D4AF8C]",
@@ -359,16 +370,21 @@ function PostCard({
             {post.placement === "trial" ? "TRIAL" : "GRID"}
           </span>
           {post.content_source ? (
-            <span className="ml-1 rounded-md border border-white/15 bg-white/[0.04] px-1.5 py-0.5 text-[10px] tracking-[0.1em] text-white/50">
+            <span className="rounded-md border border-white/15 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.1em] text-white/50">
               {post.content_source.toUpperCase()}
             </span>
           ) : null}
           {post.posted_at ? (
-            <span className="ml-2 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-[10px] tracking-[0.1em] text-emerald-300">
+            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.1em] text-emerald-300">
+              <CheckCircle2 className="h-3 w-3" aria-hidden />
               POSTED
             </span>
-          ) : null}
-        </p>
+          ) : (
+            <span className="rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-[10px] tracking-[0.1em] text-white/35">
+              PENDING
+            </span>
+          )}
+        </div>
         {post.video_name ? (
           <p className="truncate text-xs text-[#D4AF8C]/80">{post.video_name}</p>
         ) : null}
@@ -423,78 +439,110 @@ export function PostingBriefView({
   className,
   editingBriefId,
   onBriefChange,
+  headerActions,
+  onBack,
+  showBackOnMobile,
 }: Props) {
   // Preview briefs (unsaved form) have no real ids — no posted controls there.
   const canMarkPosted = brief.id !== "preview" && brief.status === "active";
   const { posted, total } = postedCount(brief);
   const monthInfo = getPostingBriefMonthInfo(brief.created_at);
+  const titleParts = parseBriefTitle(brief.title);
+  const displayTitle = briefDisplayTitle(brief.title);
   const allCaptions = brief.posts
     .map((p, i) => `Post ${i + 1}\n${p.caption}`)
     .filter((_, i) => !!brief.posts[i]?.caption)
     .join("\n\n");
 
+  const orderedPosts = React.useMemo(
+    () => [...brief.posts].sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
+    [brief.posts],
+  );
+
+  const handle =
+    brief.account_handle?.trim()
+      ? brief.account_handle.startsWith("@")
+        ? brief.account_handle
+        : `@${brief.account_handle}`
+      : "";
+
   return (
     <div className={cn("space-y-4", className)}>
+      {showBackOnMobile && onBack ? (
+        <button
+          type="button"
+          onClick={onBack}
+          className={cn(
+            VA_BTN_SECONDARY,
+            "inline-flex min-h-11 items-center gap-2 px-4 lg:hidden",
+          )}
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden />
+          Back to list
+        </button>
+      ) : null}
+
       <BriefFlowStrip
         current="posting"
         editingHref={editingBriefId ? ROUTES.editingBrief(editingBriefId) : null}
         postingHref={ROUTES.postingBrief(brief.id)}
       />
 
-      <header className="rounded-3xl border border-[#D4AF8C]/15 bg-gradient-to-br from-[#151315] via-[#0D0B0D] to-[#120810] px-5 py-6 md:px-6">
+      {/* Sticky detail header */}
+      <div
+        className={cn(
+          "sticky top-0 z-20 -mx-1 rounded-2xl border border-[#D4AF8C]/15 bg-[#0A0A0A]/95 px-4 py-4 shadow-[0_8px_24px_-16px_rgba(0,0,0,0.8)] backdrop-blur-md md:px-5",
+        )}
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#D4AF8C]/70">
               Posting brief
             </p>
-            <h1 className="text-2xl font-semibold tracking-tight text-white md:text-3xl">
-              {brief.title}
+            <h1 className="text-xl font-semibold tracking-tight text-white md:text-2xl">
+              {displayTitle}
             </h1>
-            {monthInfo ? (
-              <p className="text-sm text-white/55">
-                <span className="font-medium text-white/75">{monthInfo.monthLabel}</span>
-                <span className="text-white/35"> · </span>
-                <span>created {monthInfo.createdLabel}</span>
-              </p>
-            ) : null}
             <div className="flex flex-wrap items-center gap-2">
+              {titleParts.matched ? (
+                <>
+                  <BriefMetaChip>{titleParts.cycle}</BriefMetaChip>
+                  <BriefMetaChip>{titleParts.position}</BriefMetaChip>
+                </>
+              ) : null}
+              {monthInfo ? (
+                <span className="inline-flex items-baseline gap-x-1.5 rounded-md border border-white/15 bg-white/[0.04] px-2 py-0.5 text-[10px] text-white/60">
+                  <span className="font-semibold text-white/75">{monthInfo.monthLabel}</span>
+                  <span className="text-white/40">created {monthInfo.createdLabel}</span>
+                </span>
+              ) : null}
               {modelName ? <ModelChip name={modelName} /> : null}
               <PriorityPill priority={brief.priority} />
               <StatusBadge status={brief.status} />
               {total > 0 ? (
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em]",
-                    posted === total
-                      ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
-                      : "border-white/15 bg-white/[0.04] text-white/60",
-                  )}
-                  title="Posts marked as posted"
-                >
-                  <CheckCircle2 className="h-3 w-3" aria-hidden />
-                  Posted {posted}/{total}
-                </span>
+                <BriefProgressBar posted={posted} total={total} className="min-w-[5rem]" />
               ) : null}
             </div>
             <p className="text-sm text-white/55">
-              {brief.account_handle
-                ? brief.account_handle.startsWith("@")
-                  ? brief.account_handle
-                  : `@${brief.account_handle}`
-                : ""}
-              {` · ${brief.content_type}`}
+              {handle}
+              {handle ? " · " : ""}
+              {brief.content_type}
               {` · ${brief.region}`}
               {` · ${brief.account_type}`}
             </p>
             <StatusStepper steps={POSTING_STATUS_STEPS} current={brief.status} />
           </div>
+          {headerActions ? (
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
+              {headerActions}
+            </div>
+          ) : null}
         </div>
         {brief.instructions_notes ? (
           <div className="mt-4 rounded-2xl border border-white/[0.08] bg-black/25 p-4">
             <BriefPreText value={brief.instructions_notes} />
           </div>
         ) : null}
-      </header>
+      </div>
 
       <div className="md:flex md:gap-6">
         <BriefSectionNav sections={SECTIONS} />
@@ -517,8 +565,8 @@ export function PostingBriefView({
             }
           >
             <div className="space-y-3">
-              {brief.posts.length ? (
-                brief.posts.map((post, i) => (
+              {orderedPosts.length ? (
+                orderedPosts.map((post, i) => (
                   <PostCard
                     key={post.id || i}
                     post={post}
