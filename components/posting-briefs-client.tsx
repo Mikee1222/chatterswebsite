@@ -7,6 +7,7 @@ import { Archive, Copy, Plus, RotateCcw, Send } from "lucide-react";
 import { PostingBriefView } from "@/components/posting-brief-view";
 import { useToast } from "@/contexts/toast-context";
 import { winnerVideoLocalToast } from "@/components/winner-videos-shared";
+import { getPostingBriefMonthInfo } from "@/lib/posting-brief-month";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import type { PostingBrief } from "@/services/posting-briefs";
@@ -79,6 +80,7 @@ export function PostingBriefsClient({
   const [briefs, setBriefs] = React.useState(initialBriefs);
   const [status, setStatus] = React.useState<"active" | "draft" | "archived" | "all">("active");
   const [modelFilter, setModelFilter] = React.useState("");
+  const [monthFilter, setMonthFilter] = React.useState("");
   const [accountFilter, setAccountFilter] = React.useState("");
   const [urgentOnly, setUrgentOnly] = React.useState(false);
   const [search, setSearch] = React.useState("");
@@ -128,11 +130,26 @@ export function PostingBriefsClient({
     void reload();
   }, [reload]);
 
+  const monthOptions = React.useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const b of briefs) {
+      const info = getPostingBriefMonthInfo(b.created_at);
+      if (!info) continue;
+      if (!byKey.has(info.monthKey)) byKey.set(info.monthKey, info.monthLabel);
+    }
+    return [...byKey.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, label]) => ({ key, label }));
+  }, [briefs]);
+
   const filtered = React.useMemo(() => {
     let list = briefs;
     if (bunch) {
       const ids = new Set(bunch.slotIds);
       list = list.filter((b) => Boolean(b.winner_video_id) && ids.has(b.winner_video_id as string));
+    }
+    if (monthFilter) {
+      list = list.filter((b) => getPostingBriefMonthInfo(b.created_at)?.monthKey === monthFilter);
     }
     const q = search.trim().toLowerCase();
     if (q) {
@@ -154,7 +171,7 @@ export function PostingBriefsClient({
       );
     }
     return list;
-  }, [briefs, search, sortMode, bunch]);
+  }, [briefs, search, sortMode, bunch, monthFilter]);
 
   const today = React.useMemo(() => todayPostingCounts(briefs, modelFilter), [briefs, modelFilter]);
 
@@ -257,6 +274,15 @@ export function PostingBriefsClient({
           clear: () => setModelFilter(""),
         }
       : null,
+    monthFilter
+      ? {
+          key: "month",
+          label:
+            monthOptions.find((m) => m.key === monthFilter)?.label ||
+            `Month: ${monthFilter}`,
+          clear: () => setMonthFilter(""),
+        }
+      : null,
     accountFilter.trim()
       ? {
           key: "account",
@@ -303,6 +329,23 @@ export function PostingBriefsClient({
           {models.map((m) => (
             <option key={m.id} value={m.id}>
               {m.model_name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="mb-1 block text-[10px] uppercase tracking-wider text-white/40">
+          Month
+        </label>
+        <select
+          value={monthFilter}
+          onChange={(e) => setMonthFilter(e.target.value)}
+          className={cn(VA_FILTER_INPUT, "min-h-11")}
+        >
+          <option value="">All months</option>
+          {monthOptions.map((m) => (
+            <option key={m.key} value={m.key}>
+              {m.label}
             </option>
           ))}
         </select>
@@ -391,6 +434,7 @@ export function PostingBriefsClient({
         onClearAll={() => {
           setSearch("");
           setModelFilter("");
+          setMonthFilter("");
           setAccountFilter("");
           setUrgentOnly(false);
           setStatus("active");
@@ -431,18 +475,22 @@ export function PostingBriefsClient({
             const items = filtered.filter((b) => b.status === col.id);
             return (
               <BriefBoardColumn key={col.id} title={col.label} count={items.length}>
-                {items.map((b) => (
-                  <BriefCard
-                    key={b.id}
-                    selected={selectedId === b.id}
-                    onClick={() => setSelectedId(b.id)}
-                    title={b.title}
-                    modelName={modelNameById[b.model_id]}
-                    priority={b.priority}
-                    status={b.status}
-                    progressHint={postingProgressHint(b)}
-                  />
-                ))}
+                {items.map((b) => {
+                  const monthMeta = getPostingBriefMonthInfo(b.created_at);
+                  return (
+                    <BriefCard
+                      key={b.id}
+                      selected={selectedId === b.id}
+                      onClick={() => setSelectedId(b.id)}
+                      title={b.title}
+                      modelName={modelNameById[b.model_id]}
+                      priority={b.priority}
+                      status={b.status}
+                      progressHint={postingProgressHint(b)}
+                      monthMeta={monthMeta}
+                    />
+                  );
+                })}
               </BriefBoardColumn>
             );
           })}
@@ -452,24 +500,28 @@ export function PostingBriefsClient({
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <div className="space-y-2">
-            {filtered.map((b) => (
-              <BriefCard
-                key={b.id}
-                selected={selectedId === b.id}
-                onClick={() => setSelectedId(b.id)}
-                title={b.title}
-                modelName={
-                  `${modelNameById[b.model_id] || b.model_id}${
-                    b.account_handle
-                      ? ` · ${b.account_handle.startsWith("@") ? b.account_handle : `@${b.account_handle}`}`
-                      : ""
-                  }`
-                }
-                priority={b.priority}
-                status={b.status}
-                progressHint={postingProgressHint(b)}
-              />
-            ))}
+            {filtered.map((b) => {
+              const monthMeta = getPostingBriefMonthInfo(b.created_at);
+              return (
+                <BriefCard
+                  key={b.id}
+                  selected={selectedId === b.id}
+                  onClick={() => setSelectedId(b.id)}
+                  title={b.title}
+                  modelName={
+                    `${modelNameById[b.model_id] || b.model_id}${
+                      b.account_handle
+                        ? ` · ${b.account_handle.startsWith("@") ? b.account_handle : `@${b.account_handle}`}`
+                        : ""
+                    }`
+                  }
+                  priority={b.priority}
+                  status={b.status}
+                  progressHint={postingProgressHint(b)}
+                  monthMeta={monthMeta}
+                />
+              );
+            })}
           </div>
 
           <div className="min-w-0">

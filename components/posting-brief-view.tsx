@@ -32,6 +32,7 @@ import {
   StatusStepper,
   POSTING_STATUS_STEPS,
 } from "@/components/briefs/shared";
+import { getPostingBriefMonthInfo } from "@/lib/posting-brief-month";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
@@ -426,6 +427,7 @@ export function PostingBriefView({
   // Preview briefs (unsaved form) have no real ids — no posted controls there.
   const canMarkPosted = brief.id !== "preview" && brief.status === "active";
   const { posted, total } = postedCount(brief);
+  const monthInfo = getPostingBriefMonthInfo(brief.created_at);
   const allCaptions = brief.posts
     .map((p, i) => `Post ${i + 1}\n${p.caption}`)
     .filter((_, i) => !!brief.posts[i]?.caption)
@@ -448,6 +450,13 @@ export function PostingBriefView({
             <h1 className="text-2xl font-semibold tracking-tight text-white md:text-3xl">
               {brief.title}
             </h1>
+            {monthInfo ? (
+              <p className="text-sm text-white/55">
+                <span className="font-medium text-white/75">{monthInfo.monthLabel}</span>
+                <span className="text-white/35"> · </span>
+                <span>created {monthInfo.createdLabel}</span>
+              </p>
+            ) : null}
             <div className="flex flex-wrap items-center gap-2">
               {modelName ? <ModelChip name={modelName} /> : null}
               <PriorityPill priority={brief.priority} />

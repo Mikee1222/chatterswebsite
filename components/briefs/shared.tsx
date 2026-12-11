@@ -853,6 +853,8 @@ export type BriefCardProps = {
   status: string;
   deadlineAt?: string | null;
   progressHint?: string;
+  /** Posting briefs: Athens calendar month + creation date */
+  monthMeta?: { monthLabel: string; createdLabel: string } | null;
 };
 
 export function BriefCard({
@@ -865,6 +867,7 @@ export function BriefCard({
   status,
   deadlineAt,
   progressHint,
+  monthMeta,
 }: BriefCardProps) {
   const reduce = useReducedMotion();
   const content = (
@@ -876,6 +879,17 @@ export function BriefCard({
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {modelName ? <ModelChip name={modelName} /> : null}
         <StatusBadge status={status} />
+        {monthMeta ? (
+          <span
+            className="inline-flex flex-wrap items-baseline gap-x-1.5 rounded-md border border-white/15 bg-white/[0.04] px-2 py-0.5 text-[10px] text-white/60"
+            title={`${monthMeta.monthLabel} · created ${monthMeta.createdLabel}`}
+          >
+            <span className="font-semibold tracking-[0.04em] text-white/75">
+              {monthMeta.monthLabel}
+            </span>
+            <span className="text-white/40">created {monthMeta.createdLabel}</span>
+          </span>
+        ) : null}
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         {deadlineAt ? <DeadlineBadge deadlineAt={deadlineAt} /> : null}
