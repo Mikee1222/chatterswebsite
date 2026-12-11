@@ -976,6 +976,7 @@ export function BriefFilterToolbar({
   search,
   onSearchChange,
   searchPlaceholder = "Search title…",
+  searchHint,
   chips,
   onClearAll,
   viewMode,
@@ -987,6 +988,8 @@ export function BriefFilterToolbar({
   search: string;
   onSearchChange: (v: string) => void;
   searchPlaceholder?: string;
+  /** Optional hint shown under the search field (e.g. status-scoped search). */
+  searchHint?: React.ReactNode;
   chips: { key: string; label: string; clear: () => void }[];
   onClearAll: () => void;
   viewMode?: "list" | "board";
@@ -1008,6 +1011,9 @@ export function BriefFilterToolbar({
             placeholder={searchPlaceholder}
             className={cn(VA_FILTER_INPUT, "w-full min-h-11 pl-9")}
           />
+          {searchHint ? (
+            <p className="mt-1.5 text-[11px] leading-snug text-white/40">{searchHint}</p>
+          ) : null}
         </div>
         <button
           type="button"

@@ -7,6 +7,10 @@ import { Archive, Copy, Plus, RotateCcw, Send } from "lucide-react";
 import { PostingBriefView } from "@/components/posting-brief-view";
 import { useToast } from "@/contexts/toast-context";
 import { winnerVideoLocalToast } from "@/components/winner-videos-shared";
+import {
+  matchesBriefSearch,
+  postingBriefSearchHaystack,
+} from "@/lib/brief-search";
 import { getPostingBriefMonthInfo } from "@/lib/posting-brief-month";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -151,13 +155,18 @@ export function PostingBriefsClient({
     if (monthFilter) {
       list = list.filter((b) => getPostingBriefMonthInfo(b.created_at)?.monthKey === monthFilter);
     }
-    const q = search.trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (b) =>
-          (b.title || "").toLowerCase().includes(q) ||
-          (b.account_handle || "").toLowerCase().includes(q),
-      );
+    if (search.trim()) {
+      list = list.filter((b) => {
+        const monthLabel = getPostingBriefMonthInfo(b.created_at)?.monthLabel ?? "";
+        const haystack = postingBriefSearchHaystack({
+          title: b.title,
+          accountHandle: b.account_handle,
+          modelName: modelNameById[b.model_id],
+          monthLabel,
+          videoNames: b.posts?.map((p) => p.video_name) ?? [],
+        });
+        return matchesBriefSearch(haystack, search);
+      });
     }
     if (sortMode === "urgency") {
       list = sortBriefsByUrgencyThenDeadline(
@@ -171,7 +180,7 @@ export function PostingBriefsClient({
       );
     }
     return list;
-  }, [briefs, search, sortMode, bunch, monthFilter]);
+  }, [briefs, search, sortMode, bunch, monthFilter, modelNameById]);
 
   const today = React.useMemo(() => todayPostingCounts(briefs, modelFilter), [briefs, modelFilter]);
 
@@ -430,6 +439,12 @@ export function PostingBriefsClient({
       <BriefFilterToolbar
         search={search}
         onSearchChange={setSearch}
+        searchPlaceholder="Search by name, e.g. Chloe C2 P22"
+        searchHint={
+          search.trim() && status !== "all"
+            ? `Searching in ${status} briefs — switch to All to search everything`
+            : undefined
+        }
         chips={chips}
         onClearAll={() => {
           setSearch("");
