@@ -14,7 +14,7 @@ import { getActiveModelUserAirtableIdByLinkedModelRecordId, getUserByAirtableId 
 import { notify, notifyAdmins } from "@/services/notification-service";
 import { NOTIFICATION_EVENT, NOTIFICATION_ENTITY, NOTIFICATION_PRIORITY } from "@/lib/notification-types";
 import type { CustomRequestAdminStatus } from "@/types";
-import { hasPermission, isAdminAreaUser } from "@/lib/rbac";
+import { hasPermission } from "@/lib/rbac";
 import { PERMISSIONS } from "@/lib/permissions";
 
 export type UpdateCustomStatusResult = { success: true } | { success: false; error: string };
@@ -40,8 +40,8 @@ export async function deleteCustomRequestAction(
   const staffRole = getEffectiveStaffRole(user);
   const sessionRecordId = (user.airtableUserId ?? user.id)?.trim() ?? "";
 
-  // Agency delete-any: admin-area roles with manage only (chatters with leftover manage grants cannot).
-  if (isAdminAreaUser(user) && (await hasPermission(user, PERMISSIONS.CUSTOM_REQUESTS_MANAGE))) {
+  // Agency delete-any: any role with manage (chatters stripped of manage/approve in rbac).
+  if (await hasPermission(user, PERMISSIONS.CUSTOM_REQUESTS_MANAGE)) {
     // Agency staff may delete any custom request.
   } else if (staffRole === "virtual_assistant" || role === "virtual_assistant") {
     if (existing.admin_status !== "pending") {
@@ -94,7 +94,7 @@ export async function updateCustomStatusAction(
     return { success: false, error: "Unauthorized" };
   }
   // Status changes are agency-only. Chatters are strictly read-only for status.
-  if (!isAdminAreaUser(user) || !(await hasPermission(user, PERMISSIONS.CUSTOM_REQUESTS_MANAGE))) {
+  if (!(await hasPermission(user, PERMISSIONS.CUSTOM_REQUESTS_MANAGE))) {
     return { success: false, error: "Forbidden" };
   }
 
