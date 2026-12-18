@@ -316,21 +316,62 @@ export async function getWinnerVideosBySubmitter(vaId: string): Promise<WinnerVi
   return getAllWinnerVideos({ submitted_by_id: id });
 }
 
+/**
+ * `winner_videos.bunch_name` is a copy taken when the find was submitted, so it goes stale
+ * when the bunch is renamed in Bunches. Always show the bunch's current name instead:
+ * `video_bunches.name` is the single source of truth, the stored copy is only a fallback
+ * (bunch deleted, or the lookup failed).
+ */
+async function withLiveBunchNames<T extends { bunch_id: string; bunch_name: string }>(
+  videos: T[],
+): Promise<T[]> {
+  const ids = [...new Set(videos.map((v) => v.bunch_id?.trim()).filter(Boolean))] as string[];
+  if (ids.length === 0) return videos;
+  try {
+    const { getSupabaseServiceClient } = await import("@/lib/supabase-server");
+    const names = new Map<string, string>();
+    // Chunked so a long history never builds an oversized `in (...)` URL.
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await getSupabaseServiceClient()
+        .from("video_bunches")
+        .select("id,name")
+        .in("id", ids.slice(i, i + 200));
+      if (error) throw new Error(error.message);
+      for (const row of (data ?? []) as Array<{ id: unknown; name: unknown }>) {
+        const name = String(row.name ?? "").trim();
+        if (name) names.set(String(row.id), name);
+      }
+    }
+    return videos.map((v) => {
+      const live = names.get(v.bunch_id?.trim());
+      return live && live !== v.bunch_name ? { ...v, bunch_name: live } : v;
+    });
+  } catch (err) {
+    console.error("[winner-videos] live bunch names failed, using stored names", err);
+    return videos;
+  }
+}
+
 export async function getAllWinnerVideos(filters: WinnerVideoFilters = {}): Promise<WinnerVideoRecord[]> {
-  if (isSupabaseBackend()) return (await import("./winner-videos-supabase")).getAllWinnerVideos(filters);
+  if (isSupabaseBackend()) {
+    return withLiveBunchNames(await (await import("./winner-videos-supabase")).getAllWinnerVideos(filters));
+  }
   const filterByFormula = buildFilter(filters);
   const records = await listAllRecords<WinnerVideoFields>(TABLE, {
     ...(filterByFormula ? { filterByFormula } : {}),
     sort: [{ field: "submitted_at", direction: "desc" }],
   });
-  return records.map(mapWinnerVideo);
+  return withLiveBunchNames(records.map(mapWinnerVideo));
 }
 
 export async function getWinnerVideoById(id: string): Promise<WinnerVideoRecord | null> {
-  if (isSupabaseBackend()) return (await import("./winner-videos-supabase")).getWinnerVideoById(id);
+  if (isSupabaseBackend()) {
+    const video = await (await import("./winner-videos-supabase")).getWinnerVideoById(id);
+    return video ? (await withLiveBunchNames([video]))[0] : null;
+  }
   try {
     const rec = await getRecord<WinnerVideoFields>(TABLE, id);
-    return mapWinnerVideo(rec);
+    return (await withLiveBunchNames([mapWinnerVideo(rec)]))[0];
   } catch {
     return null;
   }
@@ -771,7 +812,9 @@ export async function getScriptsQueue(assignedCreativeId?: string): Promise<Winn
     return getAllWinnerVideos({ script_status: "Needs Script" });
   }
   if (isSupabaseBackend()) {
-    return (await import("./winner-videos-supabase")).getScriptsQueueForCreative(creativeId);
+    return withLiveBunchNames(
+      await (await import("./winner-videos-supabase")).getScriptsQueueForCreative(creativeId),
+    );
   }
   const all = await getAllWinnerVideos({ assigned_creative_id: creativeId });
   return all.filter((v) => SCRIPTS_QUEUE_STATUSES.has(v.script_status));
